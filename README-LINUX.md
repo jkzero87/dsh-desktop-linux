@@ -4,7 +4,7 @@ Guide to building the Linux AppImage of the desktop app, installing it per
 user, installing the AppArmor profile and uninstalling. Every path, flag and
 script in this document exists in this repository.
 
-The Linux patch set (AppImage target, raster worker, Office kit resolution, window identity, no mandatory-update policy) comes from [mtaech/dsh-linux-patch](https://github.com/mtaech/dsh-linux-patch) (MIT); this port applies its own commits on top. The license is the repository's `LICENSE`, unchanged.
+The Linux patch set (AppImage target, raster worker, window identity, no mandatory-update policy) comes from [mtaech/dsh-linux-patch](https://github.com/mtaech/dsh-linux-patch) (MIT); this port applies its own commits on top. Office kit resolution is upstream's own `packages/document/office-kit/src/locate.ts` (since dsh-v0.2.2-rc.3), with this port's fix for Electron's null stat of a missing ASAR path. The license is the repository's `LICENSE`, unchanged.
 
 ## Build the AppImage
 

@@ -73,7 +73,7 @@
 - The merge commit skipped only the pre-commit job «whitespace (staged)» (`LEFTHOOK_EXCLUDE`): upstream's `packages/experimental/deepseek-chat-import/src/client/mount.ts` ends with a blank line.
 - compatibility.json: "0.2.2-rc.3" added for dsh-free-search@0.4.39 and dsh-recall@0.1.0 (backup compatibility.json.bak-pre-rc3-20261116).
 - AppImage sha256 872d8403…, built from «office-kit: treat Electron's null stat of a missing ASAR path as absent», installed; backup of the previous app in ~/dsh-compare/backup_app_20261116/.
-- New upstream workflow: `desktop-rollout.yml` (manual trigger only). After the merge to main, list the active workflows and disable the new ones (commands below).
+- New upstream workflow: `desktop-rollout.yml` (manual trigger only). It is on the post-merge disable list in «WORKFLOWS DISABLED» below; disabled 2026-12-01 after PR #21.
 - README-LINUX.md and this file are English from this branch on; the release notes on GitHub too (Spanish originals in ~/dsh-compare/release-notes-es-backup/).
 
 ## ELECTRON CVE-2026-115570: OPTIONS (research 2026-11-06, unchanged)
@@ -129,11 +129,13 @@ The fix «linux: make the AppImage executable before the installer runs it» (PR
 ## WORKFLOWS DISABLED 2026-11-06 (merge of dsh-v0.2.2-rc.1)
 On the fork only «Release (linux desktop)» (release-linux.yml) should run. The upstream workflows cannot pass here: the fork has neither the secrets (DEEPSEEK_API_KEY_EXTERNAL and others) nor upstream's runners (dsh-windows-2025-16core, blacksmith-*, self-hosted). The .yml files are neither deleted nor edited, to avoid conflicts in upstream merges; they are disabled on GitHub.
 - Disabled on 2026-11-06: `ci-python.yml` (CI Python) and `ci-windows.yml` (CI Windows). They enabled themselves when PR #13 was opened.
-- Pending to disable RIGHT AFTER the merge to main: `pr-check-after-approve.yml`, `pr-check-on-base-branch.yml`, `pr-check-on-head-branch.yml`, `macos-intel-package.yml`, `cua-helper-package.yml`. Before the merge GitHub does not know them and `gh workflow disable` answers HTTP 404.
+- Disable RIGHT AFTER a merge to main: `pr-check-after-approve.yml`, `pr-check-on-base-branch.yml`, `pr-check-on-head-branch.yml`, `macos-intel-package.yml`, `cua-helper-package.yml`, `desktop-rollout.yml`. Before the merge GitHub does not know a new workflow and `gh workflow disable` answers HTTP 404; an already disabled one answers HTTP 403 "not active". All six are disabled as of 2026-12-01: `desktop-rollout.yml` right after the merge of PR #21; the other five were already off.
+- Expected state after every merge: only `release-linux.yml` and the two Dependabot entries (`dynamic/dependabot/dependabot-updates`, `dynamic/dependabot/update-graph`) are `active`; every other workflow is `disabled_manually`.
 - The other upstream workflows had already been disabled since 2026-10-19.
 - After every upstream merge, list the active ones and disable the new ones:
 
 ```sh
+gh workflow list --all -R jkzero87/dsh-desktop-linux
 gh api repos/jkzero87/dsh-desktop-linux/actions/workflows --paginate --jq '.workflows[]|select(.state=="active")|.path'
 gh workflow disable <file.yml> -R jkzero87/dsh-desktop-linux
 ```

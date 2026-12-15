@@ -38,7 +38,7 @@ function idle(ctx: Context, agent: Agent): Promise<void> {
 }
 const say = (agent: Agent, text: string) => agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
 
-it('real loop: one cut step is continued in the same turn, and the next request carries the message', async () => {
+it('real loop: a cut turn is continued in a new turn via followup, and the next request carries the message', async () => {
   const adapter = new MockAdapter([maxTokensResponse('first half'), textResponse('second half')])
   const ctx = await harness(adapter, join(mkdtempSync(join(tmpdir(), 'auto-continue-loop-')), 'trace.log'))
   const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
@@ -50,7 +50,7 @@ it('real loop: one cut step is continued in the same turn, and the next request 
   expect(last.role).toBe('user')
   expect(last.source.kind).toBe('auto-continue')
   expect(last.content).toEqual([{ type: 'text', text: AutoContinue.DEFAULT_MESSAGE }])
-  expect(ends).toEqual([{ turn: 1, reason: { kind: 'max-tokens' } }])
+  expect(ends).toEqual([{ turn: 1, reason: { kind: 'max-tokens' } }, { turn: 2, reason: { kind: 'completed' } }])
 })
 
 it('real loop: three continuations, the fourth cut waits; a user message resets the count', async () => {

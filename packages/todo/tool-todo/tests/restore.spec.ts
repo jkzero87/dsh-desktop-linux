@@ -8,7 +8,12 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageSource } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -179,14 +184,17 @@ describe('todo restore after compaction', () => {
 
   it('removes the visibility unit when the plugin fiber is disposed', async () => {
     const ctx = new Context()
-    await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
     const fiber = await ctx.plugin(ToolTodo, { allowParallelInProgress: false })
-    ctx.tools.register(defineContentToolFixture({ name: 'probe', description: 'p', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
-    const session = ctx.sessions.create()
-    expect('todoVisibility' in ctx.sessionProjections.checkpoint(session)).toBe(true)
+    const session = await createUnpublishedSession(ctx, { id: SessionId('visibility-before') })
+    expect(checkpointRowsOf(ctx, session)).toHaveProperty('todoVisibility')
     await fiber.dispose()
-    const after = ctx.sessions.create()
-    expect('todoVisibility' in ctx.sessionProjections.checkpoint(after)).toBe(false)
+    const after = await createUnpublishedSession(ctx, { id: SessionId('visibility-after') })
+    expect(checkpointRowsOf(ctx, after)).not.toHaveProperty('todoVisibility')
   })
 })

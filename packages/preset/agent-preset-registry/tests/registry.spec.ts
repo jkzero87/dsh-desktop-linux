@@ -53,12 +53,12 @@ describe('declarative preset revisions', () => {
     await declare(ctx, { ...contribution('research'), toolFilter: { allow: ['research', 'host_a'] } })
     const plain = await agentOn(ctx, 'plain')
     const research = await agentOn(ctx, 'research', 'research')
-    expect(ctx.tools.schemas(plain).map(row => row.name).sort()).toEqual(['host_a', 'host_b', 'standard'])
-    expect(ctx.tools.schemas(research).map(row => row.name).sort()).toEqual(['host_a', 'research'])
+    expect(ctx.tools.getAll(plain).map(row => row.name).sort()).toEqual(['host_a', 'host_b', 'standard'])
+    expect(ctx.tools.getAll(research).map(row => row.name).sort()).toEqual(['host_a', 'research'])
     // Selecting the preset on an Agent first bound to another one (the UI path) applies it too.
     const switched = await agentOn(ctx, 'switched')
     await ctx.agentPresets.select(switched, 'research')
-    expect(ctx.tools.schemas(switched).map(row => row.name).sort()).toEqual(['host_a', 'research'])
+    expect(ctx.tools.getAll(switched).map(row => row.name).sort()).toEqual(['host_a', 'research'])
   })
 
   it('restricts nothing for a preset without toolFilter or with empty allow and deny lists', async () => {
@@ -72,8 +72,8 @@ describe('declarative preset revisions', () => {
     await declare(ctx, { ...contribution('empty'), toolFilter: { allow: [], deny: [] } })
     const unfiltered = await agentOn(ctx, 'unfiltered', 'unfiltered')
     const empty = await agentOn(ctx, 'empty', 'empty')
-    expect(ctx.tools.schemas(unfiltered).map(row => row.name).sort()).toEqual(['host_a', 'unfiltered'])
-    expect(ctx.tools.schemas(empty).map(row => row.name).sort()).toEqual(['empty', 'host_a'])
+    expect(ctx.tools.getAll(unfiltered).map(row => row.name).sort()).toEqual(['host_a', 'unfiltered'])
+    expect(ctx.tools.getAll(empty).map(row => row.name).sort()).toEqual(['empty', 'host_a'])
   })
 
   it('ignores toolFilter names that are not present instead of failing the bind', async () => {
@@ -86,7 +86,7 @@ describe('declarative preset revisions', () => {
     await declare(ctx, { ...contribution('research'), toolFilter: { allow: ['research', 'missing_tool'], deny: ['also_missing'] } })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => ctx.logger)
     const agent = await agentOn(ctx, 'agent', 'research')
-    expect(ctx.tools.schemas(agent).map(row => row.name).sort()).toEqual(['research'])
+    expect(ctx.tools.getAll(agent).map(row => row.name).sort()).toEqual(['research'])
     // A config mistake stays visible: one warning naming the preset and every skipped tool.
     const messages = warn.mock.calls.map(call => String(call[0])).filter(text => text.includes('toolFilter'))
     expect(messages).toEqual(['agent preset research: toolFilter names not present for this agent, ignored: missing_tool, also_missing'])

@@ -8,6 +8,11 @@
  *   opens a real new turn, as the schedule plugin does (`packages/schedule/schedule/src/runtime.ts`).
  * - Trigger: only `turn/end` events whose reason is `max-tokens`. A completed turn, an aborted turn and an error
  *   reset the count instead.
+ * - Deferred queueing: `agent.followup(...)` appends the message to the session, and the session rejects a
+ *   reentrant append while the `turn/end` event is being published, so the follow-up is scheduled with
+ *   `setImmediate` and runs after that append is published. Before queueing it re-checks that the session was
+ *   not disposed, that no real user message arrived after the `turn/end`, and that the agent still resolves;
+ *   a skipped or failed queueing is logged, never silent.
  * - Cap: `maxContinuations` consecutive continuations; the count resets on a `turn/end` whose reason is not
  *   `max-tokens` and on a `user/message` with source kind `user`. At the cap the turn closes and waits for the user.
  * - User takeover: when a real user message arrives while the plugin's follow-up is still queued in the agent
@@ -103,6 +108,10 @@ function apply(ctx, config) {
   const policy = createPolicy(options);
   const trace = createTrace(ctx, options.traceFile);
   trace.write("info", `[auto-continue] loaded maxContinuations=${options.maxContinuations} trace=${trace.file}`);
+  /** Sessions disposed since load; the deferred follow-up re-checks them before queueing. */
+  const disposedSessions = new WeakSet();
+  /** Real (`user`) messages logged per session, so a deferred follow-up can tell whether one arrived after its `turn/end`. */
+  const userMessageCounts = new Map();
 
   ctx.on("session/event", (session, event) => {
     if (event.type === "turn/end") {
@@ -117,13 +126,32 @@ function apply(ctx, config) {
           trace.write("info", `[auto-continue] cap ${where} continuation=${decision.continuation}/${options.maxContinuations}`);
           return;
         case "continue": {
-          const agent = ctx.agents.get(session.id);
-          if (agent === undefined || agent.session !== session) {
-            trace.write("warn", `[auto-continue] no-agent ${where} continuation=${decision.continuation}/${options.maxContinuations}`);
-            return;
-          }
-          agent.followup(continuationMessage(options.message, decision.continuation, options.maxContinuations));
-          trace.write("info", `[auto-continue] continue ${where} continuation=${decision.continuation}/${options.maxContinuations}`);
+          // The decision and the count stay synchronous; only the queueing is deferred. A synchronous
+          // `agent.followup(...)` here appends inside this dispatch and the session rejects the reentrant
+          // append; `setImmediate` runs the queueing after the append is published.
+          const userMessagesAtSchedule = userMessageCounts.get(session.id) ?? 0;
+          setImmediate(() => {
+            if (disposedSessions.has(session)) {
+              trace.write("info", `[auto-continue] skip disposed ${where}`);
+              return;
+            }
+            if ((userMessageCounts.get(session.id) ?? 0) !== userMessagesAtSchedule) {
+              trace.write("info", `[auto-continue] skip user-message ${where}`);
+              return;
+            }
+            const agent = ctx.agents.get(session.id);
+            if (agent === undefined || agent.session !== session) {
+              trace.write("warn", `[auto-continue] skip no-agent ${where}`);
+              return;
+            }
+            try {
+              agent.followup(continuationMessage(options.message, decision.continuation, options.maxContinuations));
+            } catch (error) {
+              trace.write("warn", `[auto-continue] followup-failed ${where} continuation=${decision.continuation}/${options.maxContinuations}: ${error.message}`);
+              return;
+            }
+            trace.write("info", `[auto-continue] continue ${where} continuation=${decision.continuation}/${options.maxContinuations}`);
+          });
           return;
         }
         default:
@@ -132,6 +160,7 @@ function apply(ctx, config) {
     }
     if (event.type === "user/message" && event.data?.source?.kind === "user") {
       policy.userMessage(session.id);
+      userMessageCounts.set(session.id, (userMessageCounts.get(session.id) ?? 0) + 1);
       const agent = ctx.agents.get(session.id);
       if (agent === undefined || agent.session !== session) return;
       for (const queued of [...agent.inbox.nextTurn]) {
@@ -142,7 +171,11 @@ function apply(ctx, config) {
       }
     }
   });
-  ctx.on("session/disposed", (session) => policy.forget(session.id));
+  ctx.on("session/disposed", (session) => {
+    disposedSessions.add(session);
+    userMessageCounts.delete(session.id);
+    policy.forget(session.id);
+  });
 }
 
 export { name, inject, apply };

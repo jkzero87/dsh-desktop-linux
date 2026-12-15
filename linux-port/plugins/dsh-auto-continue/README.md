@@ -6,6 +6,7 @@ A Desktop profile plugin for the Linux port. When a turn ends because it hit the
 
 - **Hook.** The logged `session/event` `turn/end` whose reason is `max-tokens` (`packages/core/session/src/types.ts`). The agent is resolved with `ctx.agents.get(session.id)` and the continuation is queued with `agent.followup(...)` (`packages/core/agent/src/runtime-types.ts`), the same call the schedule plugin makes (`packages/schedule/schedule/src/runtime.ts`). An in-turn steer is not used: the core's sticky max-tokens rule closes the turn with `max-tokens` anyway (`packages/core/agent-loop/src/agent.ts` keeps the turn outcome once any step hit the ceiling), so a steered step would only spend a step on a turn that is closing.
 - **Trigger.** It continues only on a `turn/end` whose reason is `max-tokens`. A completed turn, an aborted turn and an error reset the count instead.
+- **Deferred queueing.** `agent.followup(...)` appends the message to the session, and the session rejects a reentrant append while the `turn/end` event is being published, so the continuation is scheduled with `setImmediate` and runs after that append is published. Before queueing it re-checks that the session was not disposed, that no real user message arrived after the `turn/end`, and that the agent still resolves; skips and failures are traced, never silent.
 - **Message.** A `user/message` with source `{kind: "auto-continue", form: "notice", summary: "Output limit reached: automatic continuation n/3"}` and this text: `Your previous turn stopped at the output token limit. Do not restate or re-plan: continue the same task from where it stopped and make the next tool call directly.` The loop logs it, so it can be rebuilt from the session log, and the chat renders it as an injected notice, not as a user prompt.
 - **Cap.** At most `maxContinuations` consecutive continuations (default 3). The count resets on a `turn/end` whose reason is not `max-tokens` and on a `user/message` with source kind `user`. The plugin's own message does not reset it. At the cap, the turn closes and waits for the user.
 - **User takeover.** When a real user message arrives while the plugin's follow-up is still queued in `agent.inbox.nextTurn`, the queued follow-up is removed with `agent.inbox.remove(...)`, so only the user's message runs.
@@ -15,6 +16,8 @@ A Desktop profile plugin for the Linux port. When a turn ends because it hit the
   - `cap ...`
   - `skip-child ... parent=<id>`
   - `drop-queued session=<id> id=<message-id>`
+  - `skip disposed ...`, `skip user-message ...`, `skip no-agent ...` (the deferred queueing's re-checks)
+  - `followup-failed ...` (the deferred `agent.followup(...)` threw)
 
 ## Why
 

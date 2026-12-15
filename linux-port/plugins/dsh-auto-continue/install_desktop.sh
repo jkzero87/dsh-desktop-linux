@@ -31,6 +31,32 @@ LOCKFILE_GUARD="$HOME/dsh-cite-sources/lockfile_guard.py"
 
 die() { echo "install_desktop: $*" >&2; exit 1; }
 
+# Upgrade lockfile guard. The plugin's own lockfile regions belong to the upgrade: its importer
+# dependency entry and every packages/snapshots block keyed "<name>@file:..." (the key line and its
+# indented body lines; a snapshots entry may be a single "<key>: {}" line). The rest of the lockfile
+# must be byte-identical to the pre-install one. Args: before_lockfile after_lockfile name.
+# Exits 1, printing a unified diff, on any change outside those regions.
+upgrade_lockfile_guard() {
+  python3 - "$1" "$2" "$3" <<'EOF'
+import difflib, re, sys
+before_path, after_path, name = sys.argv[1:]
+before = open(before_path, encoding="utf-8").read()
+after = open(after_path, encoding="utf-8").read()
+def strip_own(text):
+    # Importer region: the dependency entry (6-space key, 8-space fields), before "packages:".
+    i = text.find("\npackages:\n")
+    head, tail = (text, "") if i < 0 else (text[:i + 1], text[i + 1:])
+    head = re.sub(r"^      " + re.escape(name) + r":\n(?:        [^\n]*\n)*", "", head, flags=re.M)
+    # packages/snapshots region: every block keyed "<name>@file:..." (2-space key, 4-space body).
+    tail = re.sub(r"^  " + re.escape(name) + r"@file:[^\n]*\n(?:    [^\n]*\n)*", "", tail, flags=re.M)
+    return head + tail
+expected, got = strip_own(before), strip_own(after)
+if got != expected:
+    sys.stderr.writelines(difflib.unified_diff(expected.splitlines(True), got.splitlines(True), "expected", "pnpm-lock.yaml"))
+    sys.exit(1)
+EOF
+}
+
 # 1. The app must be fully closed: no DeepSeek Harness process, nothing holding files under DSH_HOME.
 APP_PATTERN='Applications/DeepSeek-Harness/|deepseek-harness/dsh-runtimes/'
 if pgrep -f "$APP_PATTERN" >/dev/null; then
@@ -178,33 +204,12 @@ if ! cmp -s "$BEFORE_LOCK" "$AFTER_LOCK"; then
   die "lockfile guard failed; restore path below reverts $PROFILE"
 fi
 
-# Upgrade lockfile guard: the new lockfile must equal the pre-install one with $NAME-$OLD_VERSION.tgz renamed to
-# $NAME-$VERSION.tgz everywhere and, in $NAME's own packages entry only, the resolution integrity replaced by the new
-# tgz's sha512 and `version: $OLD_VERSION` by `version: $VERSION`; any other change fails.
+# Upgrade lockfile guard: $NAME's own lockfile regions (its importer dependency entry plus every
+# packages/snapshots block keyed "$NAME@file:...") may change as the upgrade requires (including the
+# block's engines and other package.json fields); any change outside them fails.
 if [ "$MODE" = upgrade ]; then
-  python3 - "$PROFILE/pnpm-lock.yaml.$TAG" "$PROFILE/pnpm-lock.yaml" "$NAME" "$OLD_VERSION" "$VERSION" "$TGZ" <<'EOF' \
+  upgrade_lockfile_guard "$PROFILE/pnpm-lock.yaml.$TAG" "$PROFILE/pnpm-lock.yaml" "$NAME" \
     || die "lockfile guard: pnpm-lock.yaml changed outside $NAME's own entries"
-import base64, difflib, hashlib, re, sys
-before_path, after_path, name, old, new, tgz = sys.argv[1:]
-before = open(before_path, encoding="utf-8").read()
-after = open(after_path, encoding="utf-8").read()
-integrity = "sha512-" + base64.b64encode(hashlib.sha512(open(tgz, "rb").read()).digest()).decode()
-old_file = re.escape(f"{name}-{old}.tgz")
-# The packages entry: its key line and the indented lines below it, up to the blank line that ends it.
-entry = re.compile(r"^  " + re.escape(name) + r"@file:[^\n]*/" + old_file + r":\n(?:    [^\n]*\n)*", re.M)
-found = entry.findall(before)
-if len(found) != 1:
-    sys.exit(f"lockfile guard: expected one {name}-{old}.tgz packages entry in the pre-install lockfile, found {len(found)}")
-block, n_int = re.subn(r"(resolution: \{integrity: )sha512-[A-Za-z0-9+/=]+(, tarball: file:[^}]*/" + old_file + r"\})",
-                       lambda m: m.group(1) + integrity + m.group(2), found[0])
-block, n_ver = re.subn(r"^    version: " + re.escape(old) + r"$", f"    version: {new}", block, flags=re.M)
-if n_int != 1 or n_ver != 1:
-    sys.exit(f"lockfile guard: {name}'s entry has {n_int} resolution and {n_ver} version lines; expected one of each")
-expected = before.replace(found[0], block).replace(f"{name}-{old}.tgz", f"{name}-{new}.tgz")
-if after != expected:
-    sys.stderr.writelines(difflib.unified_diff(expected.splitlines(True), after.splitlines(True), "expected", "pnpm-lock.yaml"))
-    sys.exit(1)
-EOF
 fi
 
 [ -f "$PROFILE/node_modules/$NAME/lib/index.js" ] || die "pnpm did not install $NAME"

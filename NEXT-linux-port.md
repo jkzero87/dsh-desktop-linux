@@ -25,7 +25,7 @@
 - Installed 2026-12-15 19:17 with install-linux-local.sh. Profile change: "0.3.0-rc.2" added to dsh-recall@0.1.0 in compatibility.json. Smoke: 13 bundles; tools advanced_search, extra_search, recall. Backup of the 0.2.2-rc.5 app and profile: ~/dsh-compare/backup-0.2.2-rc5-20261215 (RESTORE.txt).
 - Known open items:
   - verify-tool-catalog fails on upstream rc.2 itself: 4 tool packages missing from TOOL_PACKAGES; not touched;
-  - verify-persistence-changes reports a forked history between 2026-11-05-timeline-priority-notice (upstream) and the port's 2026-11-08-todo-restore-source: the port record must be re-recorded after upstream's chain;
+  - verify-persistence-changes: fixed by «persistence: re-chain the port's todo-restore record after the 0.3.0-rc.2 history» (9209fa8415), using `persistence-changes --update` as docs/cookbook/reviewing-persistence-type-changes.md describes; 68 roots match 41 history records;
   - test_library_browse in ~/biblioteca is unrelated.
 
 ## PLUGIN 2026-11-25 — dsh-auto-continue (branch feat/auto-continue)

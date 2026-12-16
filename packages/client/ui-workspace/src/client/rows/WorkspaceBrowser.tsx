@@ -57,6 +57,8 @@ const SEARCH_QUERY_MAX_CODE_UNITS = 500
 const SESSION_WATERMARK_BASE = 5
 /** Highest watermark that attention-bearing Sessions raise automatically; Show more and search reveals may exceed it. */
 const SESSION_WATERMARK_AUTO_MAX = 50
+/** Non-blank rows the flat "In one list" body shows before Show more; attention rows raise it like the grouped watermark. */
+const FLAT_WATERMARK_BASE = 50
 
 /** Show the blank row plus the first `watermark` non-blank rows, in list order. */
 function watermarkRows(sessions: readonly SessionNode[], watermark: number): {
@@ -741,11 +743,18 @@ function FlatList({
   const currentId = panelActive
     ? undefined
     : currentRowSessionId(list)
+  // Rendering every row made each list change re-render every Session row; cap it like the grouped view.
+  const [storedWatermark, setStoredWatermark] = useState(FLAT_WATERMARK_BASE)
+  const [watermarkMotionKey, setWatermarkMotionKey] = useState(0)
+  const watermark = Math.max(storedWatermark, requiredWatermark(rows, currentId, revealSessionId))
+  const visible = watermarkRows(rows, watermark)
+  const collapsedHidden = watermarkRows(rows, FLAT_WATERMARK_BASE).hiddenCount
+  const sessionsExpanded = visible.hiddenCount === 0
   const commitDrag = (activeDrag: DragState, over: NonNullable<DragState['over']>): void => {
     if (dropCommitted.current) return
     dropCommitted.current = true
     setDrag(null)
-    const nextOrder = sessionDragOrder(sessionIds, rows, activeDrag, over)
+    const nextOrder = sessionDragOrder(sessionIds, visible.rows, activeDrag, over)
     if (nextOrder !== undefined) setSessionOrder(FLAT_SESSION_ORDER_KEY, nextOrder)
   }
   const now = Date.now()
@@ -755,14 +764,16 @@ function FlatList({
         className={clsx(css.list, css.flatList)}
         role="tree"
         label={t('section.sessions')}
-        rowKeys={rows.length === 0 ? ['empty'] : rows.map(row => `session:${row.id}`)}
+        rowKeys={rows.length === 0
+          ? ['empty']
+          : [...visible.rows.map(row => `session:${row.id}`), ...(collapsedHidden > 0 ? ['overflow:flat'] : [])]}
         ready={list.phase === 'ready' && workspaceReady && drag === null}
-        resetKey={animationResetKey}
+        resetKey={JSON.stringify([animationResetKey, watermarkMotionKey])}
       >
         {rows.length === 0 && (
           <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
         )}
-        {rows.map((node) => {
+        {visible.rows.map((node) => {
           const active = drag !== null && drag.pinned === node.pinned
           const normalizeHalf = (half: 'before' | 'after'): 'before' | 'after' =>
             node.blank ? 'after' : half
@@ -805,6 +816,24 @@ function FlatList({
             />
           )
         })}
+        {collapsedHidden > 0 && (
+          <button
+            type="button"
+            className={css.sessionOverflowButton}
+            data-row-key="overflow:flat"
+            aria-expanded={sessionsExpanded}
+            onClick={() => {
+              setStoredWatermark(sessionsExpanded
+                ? FLAT_WATERMARK_BASE
+                : visible.hiddenCount <= FLAT_WATERMARK_BASE ? Infinity : watermark + FLAT_WATERMARK_BASE)
+              setWatermarkMotionKey(key => key + 1)
+            }}
+          >
+            {sessionsExpanded
+              ? t('sessions.collapse')
+              : t('sessions.expand', { n: visible.hiddenCount })}
+          </button>
+        )}
       </AnimatedRows>
     </HoverCardGroup>
   )

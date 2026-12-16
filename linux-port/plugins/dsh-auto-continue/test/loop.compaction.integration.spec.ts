@@ -75,9 +75,23 @@ class FillingAdapter extends LlmAdapter {
   }
 }
 
-function idle(ctx: Context, agent: Agent): Promise<void> {
-  return new Promise((resolve) => {
-    const dispose = ctx.on('agent/status', ({ agent: s, status }) => { if (s === agent && status === 'idle') { dispose(); resolve() } })
+/** Resolve once `events` holds `count` turn/end events; after 5 s reject with a clear message. The continuation
+ * turn is opened by the follow-up the plugin defers with setImmediate, which runs after the first idle, so
+ * waiting on idle would assert before the continuation turn exists. */
+function waitForTurnEnds(ctx: Context, events: SessionEvent[], count: number): Promise<void> {
+  const endCount = () => events.filter(e => e.type === 'turn/end').length
+  return new Promise((resolve, reject) => {
+    let dispose: (() => void) | undefined
+    let giveUp: ReturnType<typeof setTimeout> | undefined
+    const finish = (error?: Error) => {
+      dispose?.()
+      if (giveUp !== undefined) clearTimeout(giveUp)
+      if (error === undefined) resolve()
+      else reject(error)
+    }
+    dispose = ctx.on('session/event', () => { if (endCount() >= count) finish() })
+    giveUp = setTimeout(() => finish(new Error(`waitForTurnEnds: timed out after 5 s waiting for ${count} turn/end events (got ${endCount()})`)), 5000)
+    if (endCount() >= count) finish()
   })
 }
 
@@ -86,6 +100,10 @@ it('a max-tokens cut near the window is compacted before the continuation reques
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(AgentLoop, { agents: [] })
   await ctx.plugin(TokenMeter)
+  // The engine's default traceFile is relative to the DSH home; app-boot provides dshHomePath as a service,
+  // so give the test host a temporary home the same way and the engine's config check passes.
+  const home = mkdtempSync(join(tmpdir(), 'auto-continue-compaction-home-'))
+  ctx.provide('dshHomePath', (...segments: string[]) => join(home, ...segments))
   const adapter = new FillingAdapter()
   ctx.llm.registerAdapter(['mock'], adapter)
   ctx.tools.register(defineContentToolFixture({
@@ -118,7 +136,7 @@ it('a max-tokens cut near the window is compacted before the continuation reques
   const events: SessionEvent[] = []
   ctx.on('session/event', (_s, event) => { events.push(event) })
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
-  await idle(ctx, agent)
+  await waitForTurnEnds(ctx, events, 2)
 
   const lines = events
     .filter(e => ['assistant/message', 'compaction/start', 'compaction/end', 'turn/end'].includes(e.type))
@@ -144,4 +162,4 @@ it('a max-tokens cut near the window is compacted before the continuation reques
   expect(adapter.conversation[4]!.last).toBe(AutoContinue.DEFAULT_MESSAGE)
   expect(adapter.conversation[4]!.prompt).toBeLessThan(THRESHOLD)
   expect(readFileSync(trace, 'utf8').match(/\] continue /gu)).toHaveLength(1)
-})
+}, 10000)

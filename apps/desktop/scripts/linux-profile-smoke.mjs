@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url'
 
 /** Tools each known third-party plugin registers; a profile without the plugin does not require them. */
 const PLUGIN_TOOLS = {
-  'dsh-free-search': ['advanced_search', 'free_search_test'],
+  'dsh-free-search': ['advanced_search', 'extra_search'],
   'dsh-recall': ['recall'],
 }
 

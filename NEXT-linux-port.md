@@ -2,6 +2,32 @@
 
 > WARNING (2026-10-15): Do NOT rebuild/reinstall the desktop app from linux-port until W3-W7 are scanned: the installed build («preset: apply toolFilter on every bind, after the loader settles») has toolFilter, linux-port doesn't, and Investigación depends on it. If a rebuild is needed before then, build from a local integration branch = linux-port + feat/preset-tool-filter, never pushed. RULE (2026-10-13): never run ANY dsh command against production profiles (~/.dsh), including --dump-config / --dump-default-config: every boot rewrites ~/.dsh/profiles/<name>/cordis.yml. Read production config files directly instead. Location: this file is ~/deepseek-harness/apps/desktop/.desktop-build/NEXT.md (NOT ~/deepseek-harness/.desktop-build/). Live desktop patch: ~/.local/share/deepseek-harness/profiles/desktop/cordis.patch.yml (the copy under development/home is stale).
 
+## MERGE 2026-12-15 — dsh-v0.3.0-rc.2 merge (integ/0.3.0-rc2)
+- Method: merged the tag dsh-v0.3.0-rc.2 into integ/0.3.0-rc2 (branched from plugin/auto-continue-followup), commit «Merge dsh-v0.3.0-rc.2 into the Linux port» (ce540daec7). 80 port commits triaged; 54 conflicted files; triage files in scratch/triage/ (not committed).
+- Requires Node >= 24.22.3: the machine moved to 24.24.0 in ~/.local/node-v24.24.0. Rollback: repoint ~/.local/node-current to node-v24.21.0.
+- Taken from upstream (port patches dropped):
+  - packaging scripts from the mtaech base: upstream now builds Linux AppImages (`pnpm run package:desktop:linux:x64:local`);
+  - attachment-local raster worker: pasting an image works upstream; the whole package equals upstream;
+  - Host cookie pruning: upstream has `removeLegacyHostCookies` in apps/desktop/src/main.ts;
+  - dependency pins: Electron hold at 44.7.0 and overrides for undici/zod/dompurify/fflate/Pillow. Upstream ships Electron 44.11.5 with node-addon-require-builtin 0.1.10, which accepts its fingerprint; 44.11.5 is newer than the 44.9.1 the eMudhra CVE override targeted;
+  - apps/desktop README texts, to match upstream's i18n record.
+- Kept (port still differs from upstream):
+  - Linux window identity and icons: electron-builder linux-icons, menu name dsh-desktop, StartupWMClass deepseek-harness;
+  - quit on close without tray (main.ts, merged cleanly);
+  - preset toolFilter;
+  - tool-web fetchMaxSourceChars;
+  - tool-todo restore after compaction;
+  - telemetry off defaults;
+  - install-linux-local.sh + AppArmor profile;
+  - plugins dsh-auto-continue 0.2.0 and dsh-read-edit-whitespace.
+- Evidence the kept packaging patches are still needed: the clean official rc.2 AppImage (built in ~/dsh-compare/rc2-clean, no port patches) showed a generic gear icon named deepseek-ai-dsh-desktop, and closing its window left 8 processes alive.
+- Commits after the merge: «linux port: move the port's tests to the 0.3.0 tool and session APIs» (2cfb9cd47e), «linux port: regenerate config and persistence catalogs after the 0.3.0-rc.2 merge» (055db7f45a), «linux port: match the 0.3.0 host options in the close-window test» (4b45100d19). «linux smoke: expect extra_search now that the free-search toolbox is on» (05350c96c8) is a pre-merge port commit (first parent of the merge): the smoke expects extra_search because the free-search toolbox is on.
+- Installed 2026-12-15 19:17 with install-linux-local.sh. Profile change: "0.3.0-rc.2" added to dsh-recall@0.1.0 in compatibility.json. Smoke: 13 bundles; tools advanced_search, extra_search, recall. Backup of the 0.2.2-rc.5 app and profile: ~/dsh-compare/backup-0.2.2-rc5-20261215 (RESTORE.txt).
+- Known open items:
+  - verify-tool-catalog fails on upstream rc.2 itself: 4 tool packages missing from TOOL_PACKAGES; not touched;
+  - verify-persistence-changes: fixed by «persistence: re-chain the port's todo-restore record after the 0.3.0-rc.2 history» (9209fa8415), using `persistence-changes --update` as docs/cookbook/reviewing-persistence-type-changes.md describes; 68 roots match 41 history records;
+  - test_library_browse in ~/biblioteca is unrelated.
+
 ## PLUGIN 2026-11-25 — dsh-auto-continue (branch feat/auto-continue)
 - Where: `linux-port/plugins/dsh-auto-continue/`, a Desktop profile plugin outside the pnpm workspace. It changes no upstream file and does not need an AppImage rebuild. It is installed into the profile with its own `install_desktop.sh`.
 - What: an `agent/turn-stopping` listener. When the stopping turn's latest `assistant/message` finished with `max-tokens`, it calls `agent.steer(...)` with one continuation message (source `auto-continue`, form `notice`), so the loop runs another step in the same turn. The cap is 3 consecutive continuations, and a `user/message` with source kind `user` resets the count. Sessions with `header.parentSession` (subagents and other delegated sessions) are skipped. Each decision is traced in `$DSH_HOME/logs/auto-continue.log`.

@@ -351,7 +351,7 @@ The [shared runtime lock](scripts/primary-runtime/lock.json) records each distri
 | [`numpy`](https://github.com/numpy/numpy) | 2.3.5 | BSD-3-Clause |
 | [`openpyxl`](https://foss.heptapod.net/openpyxl/openpyxl) | 3.1.5 | MIT |
 | [`pandas`](https://github.com/pandas-dev/pandas) | 3.0.1 | BSD-3-Clause |
-| [`pillow`](https://github.com/python-pillow/Pillow) | 12.3.0 | MIT-CMU |
+| [`pillow`](https://github.com/python-pillow/Pillow) | 13.0.0 | MIT-CMU |
 | [`pypdf`](https://github.com/py-pdf/pypdf) | 6.21.4 | BSD-3-Clause |
 | [`python-dateutil`](https://github.com/dateutil/dateutil) | 2.9.0.post0 | Apache-2.0 OR BSD-3-Clause |
 | [`python-docx`](https://github.com/python-openxml/python-docx) | 1.2.0 | MIT |

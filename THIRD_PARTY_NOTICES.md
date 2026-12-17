@@ -34,6 +34,16 @@ The Cordis framework and its foundation libraries are source-vendored into this 
 | `@deepseek-ai/cordis-plugin-im-markdown` | `@satorijs/markdown` | [vendor/im/markdown](vendor/im/markdown/) | MIT |
 | `@deepseek-ai/cordis-plugin-im-adapter-telegram` | — | [vendor/im/adapter-telegram](vendor/im/adapter-telegram/) | MIT |
 
+## Vendored native source (`native/dsh-runner`)
+
+The Linux subprocess runner `native/dsh-runner` is a source-vendored Rust crate, not an npm
+dependency. Linux desktop packaging builds it and ships the executable inside the packaged app;
+`native/dsh-runner/README.md` records the upstream source pin and the local modifications.
+
+| Crate | Upstream source | License |
+| --- | --- | --- |
+| `dsh-runner` | [jkzero87/dsh-rs at 43bb2d9](https://github.com/jkzero87/dsh-rs/tree/43bb2d9) | MIT |
+
 ## Runtime npm dependencies
 
 External packages installed for runtime use or embedded in distributed Host or browser artifacts. Browser inputs are resolved through the shipping tsdown and Vite configurations, independently of npm dependency sections. Host embedding declarations identify the distributing package and its embedded dependencies. The tier covers every plugin a user can mount from `cordis.yml` — not only what the `dsh` CLI, Web UI, and Python SDK runtime load by default.

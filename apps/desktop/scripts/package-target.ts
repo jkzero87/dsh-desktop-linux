@@ -1,7 +1,7 @@
 /** Build one release target with matching Electron and dsh architecture. */
 
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { join, resolve } from 'node:path'
 import {
@@ -47,6 +47,12 @@ const DESKTOP_UPLOAD_CREDENTIAL_ENV_NAMES = new Set([
 
 /** `--build-version` value that numbers a build after the ones already taken. */
 const AUTOMATIC_BUILD_VERSION = 'auto'
+
+/**
+ * In-app package directory of the vendored Rust subprocess runner. The asarUnpack glob in
+ * electron-builder-config.mjs must match this path; runner-launch.ts resolves the same layout.
+ */
+const NATIVE_RUNNER_PACKAGE_DIRECTORY = 'node_modules/@deepseek-ai/dsh-runner-linux-x64'
 
 /** Fixed platform and architecture identifiers exposed by package scripts. */
 export type DesktopPackageTargetName = DesktopBuildTarget
@@ -319,6 +325,31 @@ function runPnpm(
 }
 
 /**
+ * Run one Cargo invocation as a recorded packaging stage, mirroring runPnpm without pnpm.
+ * @param args - Cargo arguments.
+ * @param env - Child environment.
+ * @param cwd - Working directory.
+ * @param run - Packaging run journal that records the stage when present.
+ * @returns Resolves when Cargo exits zero; rejects on a missing toolchain or a non-zero exit.
+ */
+function runCargo(
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  cwd: string = REPOSITORY_ROOT,
+  run?: ReturnType<typeof createPackagingRun>,
+): Promise<void> {
+  if (run !== undefined) return run.run(args.join(' '), 'cargo', args, { cwd, env })
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn('cargo', args, { cwd, env, stdio: 'inherit' })
+    child.once('error', reject)
+    child.once('close', (code, signal) => {
+      if (code === 0) resolvePromise()
+      else reject(new Error(`desktop package: cargo ${args.join(' ')} exited with ${String(code ?? signal)}`))
+    })
+  })
+}
+
+/**
  * Resolve the version one run publishes from what its command line asked for.
  * @param invocation - Validated packaging request.
  * @param productVersion - Version the manifests declare.
@@ -554,6 +585,34 @@ export async function packageTarget(
   await execute(['run', 'prepare:dsh', ...(signPrimaryRuntime ? ['--defer-runtime-smoke'] : [])], downloadEnv)
   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime', '--dsh'], electronBuilderEnv)
   if (invocation.prepareOnly) return
+  // prepare:dsh rebuilds the dsh tree, so the native runner lands after it and before
+  // electron-builder copies the tree. The Linux AppImage ships the vendored Rust subprocess
+  // runner next to the JS runner; the step fails loudly when the Rust toolchain or the musl
+  // target is missing, and release-linux.yml installs them before packaging.
+  if (target.platform === 'linux') {
+    await packagingStep(run?.directory, 'linux:native-runner', async () => {
+      await runCargo([
+        'build',
+        '--release',
+        '--target',
+        'x86_64-unknown-linux-musl',
+        '--manifest-path',
+        'native/dsh-runner/Cargo.toml',
+      ], buildEnv, REPOSITORY_ROOT, run)
+      const packageDirectory = join(buildPaths.dsh, NATIVE_RUNNER_PACKAGE_DIRECTORY)
+      mkdirSync(join(packageDirectory, 'bin'), { recursive: true })
+      writeFileSync(join(packageDirectory, 'package.json'), `${JSON.stringify({
+        name: '@deepseek-ai/dsh-runner-linux-x64',
+        version: '0.1.0',
+        private: true,
+        exports: { './bin/dsh-runner': './bin/dsh-runner' },
+      }, null, 2)}\n`)
+      copyFileSync(
+        join(REPOSITORY_ROOT, 'native/dsh-runner/target/x86_64-unknown-linux-musl/release/dsh-runner'),
+        join(packageDirectory, 'bin/dsh-runner'),
+      )
+    })
+  }
   const buildMacArtifact = (artifact: DesktopPrepackagedArtifact) => execute(
     desktopElectronBuilderArguments(target, false, artifact), artifact.format === 'zip'
       ? { ...electronBuilderEnv, ELECTRON_BUILDER_COMPRESSION_LEVEL: String(mac?.zipCompressionLevel) }

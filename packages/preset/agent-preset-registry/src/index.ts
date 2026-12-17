@@ -63,7 +63,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   private readonly definitions = new Map<string, Definition>()
   private readonly generations = new Map<ScopeKey, Generation>()
   private readonly bindings = new WeakMap<ScopeKey, Binding>()
-  private readonly toolFilters = new WeakMap<ScopeKey, () => void>()
+  private readonly toolFilters = new WeakMap<ScopeKey, () => void | Promise<void>>()
   private readonly switches = new Map<string, Promise<unknown>>()
 
   constructor(ctx: Context, public config: Config) {
@@ -313,7 +313,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
    * filter names absent for this Agent are ignored with a warning instead of failing the bind.
    */
   private async applyToolFilter(ctx: Context, key: ScopeKey, generation: Generation): Promise<void> {
-    this.toolFilters.get(key)?.()
+    await this.toolFilters.get(key)?.()
     this.toolFilters.delete(key)
     const filter = generation.toolFilter
     if (filter === undefined || ((filter.allow?.length ?? 0) === 0 && (filter.deny?.length ?? 0) === 0)) return

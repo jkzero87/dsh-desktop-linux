@@ -61,6 +61,10 @@ write_desktop_entry() {
 	# the fallback.
 	local launcher="$INSTALL_DIR/AppRun"
 	if cmp -s "$APPARMOR_PROFILE" "$APPARMOR_SYSTEM_PROFILE"; then launcher="$EXECUTABLE"; fi
+	# Pass the native Linux runner when it is installed; without the file the app falls back to the JS runner.
+	local native_runner="$HOME/.local/lib/dsh-runner/dsh-runner"
+	local native_runner_env=""
+	if [[ -x "$native_runner" ]]; then native_runner_env="DSH_NATIVE_RUNNER=\"$native_runner\" "; fi
 	# DSH_* names are accepted only from the launching environment, never from DSH_HOME/.env. Product analytics
 	# exports to a closed local port even if re-enabled in config; DSH_TELEMETRY_DISABLED drops the session telemetry row.
 	cat > "$DESKTOP_FILE" <<EOF
@@ -68,7 +72,7 @@ write_desktop_entry() {
 Type=Application
 Name=DeepSeek Harness
 Comment=DeepSeek Harness desktop app
-Exec=env DSH_HOME="$DSH_HOME_DIR" DSH_PRODUCT_ANALYTICS_OTLP_URL=http://127.0.0.1:9/v1/logs DSH_TELEMETRY_DISABLED=1 "$launcher" %U
+Exec=env ${native_runner_env}DSH_HOME="$DSH_HOME_DIR" DSH_PRODUCT_ANALYTICS_OTLP_URL=http://127.0.0.1:9/v1/logs DSH_TELEMETRY_DISABLED=1 "$launcher" %U
 TryExec=$EXECUTABLE
 Icon=$APP_ID
 Terminal=false

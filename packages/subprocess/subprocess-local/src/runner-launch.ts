@@ -2,6 +2,7 @@
 
 import type { StdioOptions } from 'node:child_process'
 import { accessSync, constants as fsConstants, lstatSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { extname, isAbsolute } from 'node:path'
 import { inspect } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +14,12 @@ import { SUBPROCESS_CONTROL_FD } from '@deepseek-ai/dsh-subprocess/control'
 /** The one private environment variable consumed before target state is restored. */
 export const SUBPROCESS_RUNNER_ENV = 'DSH_SUBPROCESS_RUNNER' as const
 
+/** Optional Linux-only override naming a native runner executable; unset keeps the JS runner. */
+export const NATIVE_RUNNER_ENV = 'DSH_NATIVE_RUNNER' as const
+
+/** DSH_NATIVE_RUNNER value that always selects the JS runner on Linux. */
+export const NATIVE_RUNNER_OFF = 'off' as const
+
 /** Sentinel used by the packaged bootstrap for the Windows IPC runner. */
 export const WINDOWS_RUNNER_SELECTION = 'windows' as const
 
@@ -21,13 +28,61 @@ export type RunnerInvocation = [string, ...string[]]
 
 const SOURCE_TSCONFIG_PATH = fileURLToPath(new URL('../../../../tsconfig.base.json', import.meta.url))
 const RUNNER_CONTROL_ENV_PREFIXES = ['NODE_', 'TSX_'] as const
+/** In-app package directory of the runner binary packaged by apps/desktop; must match the asarUnpack glob. */
+const BUNDLED_NATIVE_RUNNER_PACKAGE = '@deepseek-ai/dsh-runner-linux-x64'
+
+/**
+ * Check a candidate path as an executable regular file.
+ * @param path - candidate executable path.
+ * @returns whether the path is an executable regular file.
+ */
+function isExecutableFile(path: string): boolean {
+  try {
+    accessSync(path, fsConstants.X_OK)
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Resolve the Linux native runner: the DSH_NATIVE_RUNNER override first, then the binary bundled
+ * in the packaged app. "off" selects the JS runner; a non-absolute or non-executable override
+ * value and an absent bundled binary fall through to undefined. The bundled path resolves from
+ * the importing module like packaged ripgrep, switching an app.asar location to app.asar.unpacked.
+ * @param platform - platform gate; only "linux" selects a native runner.
+ * @param env - environment read for the override variable.
+ * @param parent - module URL the bundled package resolves from; defaults to this module.
+ * @returns the native executable path, or undefined to keep the JS runner.
+ */
+export function resolveNativeRunnerInvocation(
+  platform: string,
+  env: NodeJS.ProcessEnv,
+  parent: string = import.meta.url,
+): string | undefined {
+  if (platform !== 'linux') return undefined
+  const override = env[NATIVE_RUNNER_ENV]
+  if (override === NATIVE_RUNNER_OFF) return undefined
+  if (override !== undefined && isAbsolute(override) && isExecutableFile(override)) return override
+  try {
+    const resolved = createRequire(parent).resolve(`${BUNDLED_NATIVE_RUNNER_PACKAGE}/bin/dsh-runner`)
+    const unpacked = resolved.replace(/\.asar(?=[\\/])/u, '.asar.unpacked')
+    return isExecutableFile(unpacked) ? unpacked : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Resolve the source, built, or packaged entry that calls the same runner core.
+ * On Linux, the native runner wins when the DSH_NATIVE_RUNNER override names an executable file
+ * or the packaged app bundles one; every other case keeps the JS runner.
  * @returns executable and arguments for the active runtime form.
  */
 export function spawnRunnerInvocation(): RunnerInvocation {
   if ('pkg' in process) return [process.execPath]
+  const native = resolveNativeRunnerInvocation(process.platform, process.env)
+  if (native !== undefined) return [native]
   /* v8 ignore next -- built-artifact smoke imports the emitted JavaScript runner entry;
    * source-unit coverage cannot change import.meta.url. */
   if (extname(fileURLToPath(import.meta.url)) !== '.ts') {

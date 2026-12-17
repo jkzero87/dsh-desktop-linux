@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 import type {
@@ -36,7 +37,9 @@ import {
 import {
   consumeRunnerSelection,
   NATIVE_RUNNER_ENV,
+  NATIVE_RUNNER_OFF,
   parseRunnerTargetArgv,
+  resolveNativeRunnerInvocation,
   runnerEnvironment,
   runnerInvocationAvailable,
   runnerStdio,
@@ -399,6 +402,82 @@ describe('runner launch inputs', () => {
     } finally {
       if (saved === undefined) Reflect.deleteProperty(process.env, NATIVE_RUNNER_ENV)
       else process.env[NATIVE_RUNNER_ENV] = saved
+    }
+  })
+
+  it.skipIf(process.platform !== 'linux')('selects the JS runner when DSH_NATIVE_RUNNER is off', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-native-runner-off-'))
+    scratch.push(directory)
+    const executable = join(directory, 'dsh-runner')
+    writeFileSync(executable, '#!/bin/sh\nexit 0\n')
+    chmodSync(executable, 0o755)
+    const jsInvocation = spawnRunnerInvocation()
+    expect(resolveNativeRunnerInvocation('linux', { [NATIVE_RUNNER_ENV]: NATIVE_RUNNER_OFF })).toBeUndefined()
+    const saved = process.env[NATIVE_RUNNER_ENV]
+    process.env[NATIVE_RUNNER_ENV] = NATIVE_RUNNER_OFF
+    try {
+      expect(spawnRunnerInvocation()).toEqual(jsInvocation)
+    } finally {
+      if (saved === undefined) Reflect.deleteProperty(process.env, NATIVE_RUNNER_ENV)
+      else process.env[NATIVE_RUNNER_ENV] = saved
+    }
+  })
+
+  it.skipIf(process.platform !== 'linux')('resolves the bundled runner from the unpacked app path', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-bundled-runner-'))
+    scratch.push(root)
+    const packageRelative = join('dsh', 'node_modules', '@deepseek-ai', 'dsh-runner-linux-x64')
+    for (const base of [join(root, 'app.asar'), join(root, 'app.asar.unpacked')]) {
+      const packageDirectory = join(base, packageRelative)
+      mkdirSync(join(packageDirectory, 'bin'), { recursive: true })
+      writeFileSync(join(packageDirectory, 'package.json'), `${JSON.stringify({
+        name: '@deepseek-ai/dsh-runner-linux-x64',
+        version: '0.1.0',
+        private: true,
+        exports: { './bin/dsh-runner': './bin/dsh-runner' },
+      })}\n`)
+      writeFileSync(join(packageDirectory, 'bin', 'dsh-runner'), '#!/bin/sh\nexit 0\n')
+      chmodSync(join(packageDirectory, 'bin', 'dsh-runner'), 0o755)
+    }
+    const parent = pathToFileURL(join(
+      root, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-subprocess-local', 'src', 'runner-launch.js',
+    )).href
+    expect(resolveNativeRunnerInvocation('linux', {}, parent))
+      .toBe(join(root, 'app.asar.unpacked', packageRelative, 'bin', 'dsh-runner'))
+  })
+
+  it.skipIf(process.platform !== 'linux')('falls through when the bundled runner is absent', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-bundled-runner-missing-'))
+    scratch.push(root)
+    // No package anywhere along the resolution path: the lookup fails and the JS runner remains.
+    const bareParent = pathToFileURL(join(root, 'dsh', 'node_modules', '@deepseek-ai',
+      'dsh-subprocess-local', 'src', 'runner-launch.js')).href
+    expect(resolveNativeRunnerInvocation('linux', {}, bareParent)).toBeUndefined()
+    // The package manifest resolves but the executable it exports does not exist.
+    const packageDirectory = join(root, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-runner-linux-x64')
+    mkdirSync(packageDirectory, { recursive: true })
+    writeFileSync(join(packageDirectory, 'package.json'), `${JSON.stringify({
+      name: '@deepseek-ai/dsh-runner-linux-x64',
+      version: '0.1.0',
+      private: true,
+      exports: { './bin/dsh-runner': './bin/dsh-runner' },
+    })}\n`)
+    const incompleteParent = pathToFileURL(join(
+      root, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-subprocess-local', 'src', 'runner-launch.js',
+    )).href
+    expect(resolveNativeRunnerInvocation('linux', {}, incompleteParent)).toBeUndefined()
+  })
+
+  it('never selects a native runner outside Linux', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-native-runner-platform-'))
+    scratch.push(directory)
+    const executable = join(directory, 'dsh-runner')
+    writeFileSync(executable, '#!/bin/sh\nexit 0\n')
+    chmodSync(executable, 0o755)
+    for (const platform of ['win32', 'darwin']) {
+      expect(resolveNativeRunnerInvocation(platform, {})).toBeUndefined()
+      expect(resolveNativeRunnerInvocation(platform, { [NATIVE_RUNNER_ENV]: executable })).toBeUndefined()
+      expect(resolveNativeRunnerInvocation(platform, { [NATIVE_RUNNER_ENV]: NATIVE_RUNNER_OFF })).toBeUndefined()
     }
   })
 

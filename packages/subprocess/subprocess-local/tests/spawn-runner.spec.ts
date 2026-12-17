@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { spawnSync } from 'node:child_process'
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -34,6 +35,7 @@ import {
 } from '../src/runner-protocol.ts'
 import {
   consumeRunnerSelection,
+  NATIVE_RUNNER_ENV,
   parseRunnerTargetArgv,
   runnerEnvironment,
   runnerInvocationAvailable,
@@ -358,6 +360,45 @@ describe('runner launch inputs', () => {
       expect(spawnRunnerInvocation()).toEqual([process.execPath])
     } finally {
       Reflect.deleteProperty(process, 'pkg')
+    }
+  })
+
+  it.skipIf(process.platform !== 'linux')('prefers the DSH_NATIVE_RUNNER executable on Linux', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-native-runner-'))
+    scratch.push(directory)
+    const saved = process.env[NATIVE_RUNNER_ENV]
+    Reflect.deleteProperty(process.env, NATIVE_RUNNER_ENV)
+    try {
+      const jsInvocation = spawnRunnerInvocation()
+      expect(spawnRunnerInvocation()).toEqual(jsInvocation)
+
+      const executable = join(directory, 'dsh-runner')
+      writeFileSync(executable, '#!/bin/sh\nexit 0\n')
+      chmodSync(executable, 0o755)
+      process.env[NATIVE_RUNNER_ENV] = executable
+      expect(spawnRunnerInvocation()).toEqual([executable])
+      expect(runnerInvocationAvailable()).toBe(true)
+
+      const nonExecutable = join(directory, 'not-executable')
+      writeFileSync(nonExecutable, '#!/bin/sh\n')
+      chmodSync(nonExecutable, 0o644)
+      process.env[NATIVE_RUNNER_ENV] = nonExecutable
+      expect(spawnRunnerInvocation()).toEqual(jsInvocation)
+
+      process.env[NATIVE_RUNNER_ENV] = join(directory, 'missing-runner')
+      expect(spawnRunnerInvocation()).toEqual(jsInvocation)
+
+      process.env[NATIVE_RUNNER_ENV] = directory
+      expect(spawnRunnerInvocation()).toEqual(jsInvocation)
+
+      process.env[NATIVE_RUNNER_ENV] = 'dsh-runner'
+      expect(spawnRunnerInvocation()).toEqual(jsInvocation)
+
+      expect(runnerInvocationAvailable([executable])).toBe(true)
+      expect(runnerInvocationAvailable([join(directory, 'missing-runner')])).toBe(false)
+    } finally {
+      if (saved === undefined) Reflect.deleteProperty(process.env, NATIVE_RUNNER_ENV)
+      else process.env[NATIVE_RUNNER_ENV] = saved
     }
   })
 

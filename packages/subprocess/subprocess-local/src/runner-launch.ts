@@ -13,6 +13,9 @@ import { SUBPROCESS_CONTROL_FD } from '@deepseek-ai/dsh-subprocess/control'
 /** The one private environment variable consumed before target state is restored. */
 export const SUBPROCESS_RUNNER_ENV = 'DSH_SUBPROCESS_RUNNER' as const
 
+/** Optional Linux-only override naming a native runner executable; unset keeps the JS runner. */
+export const NATIVE_RUNNER_ENV = 'DSH_NATIVE_RUNNER' as const
+
 /** Sentinel used by the packaged bootstrap for the Windows IPC runner. */
 export const WINDOWS_RUNNER_SELECTION = 'windows' as const
 
@@ -23,11 +26,30 @@ const SOURCE_TSCONFIG_PATH = fileURLToPath(new URL('../../../../tsconfig.base.js
 const RUNNER_CONTROL_ENV_PREFIXES = ['NODE_', 'TSX_'] as const
 
 /**
+ * Resolve the DSH_NATIVE_RUNNER override when it names an executable regular file.
+ * @returns the override path on Linux when accessible as an executable file; otherwise undefined.
+ */
+function nativeRunnerOverride(): string | undefined {
+  if (process.platform !== 'linux') return undefined
+  const candidate = process.env[NATIVE_RUNNER_ENV]
+  if (candidate === undefined || !isAbsolute(candidate)) return undefined
+  try {
+    accessSync(candidate, fsConstants.X_OK)
+    return statSync(candidate).isFile() ? candidate : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Resolve the source, built, or packaged entry that calls the same runner core.
+ * On Linux, the DSH_NATIVE_RUNNER override wins when it names an executable file.
  * @returns executable and arguments for the active runtime form.
  */
 export function spawnRunnerInvocation(): RunnerInvocation {
   if ('pkg' in process) return [process.execPath]
+  const native = nativeRunnerOverride()
+  if (native !== undefined) return [native]
   /* v8 ignore next -- built-artifact smoke imports the emitted JavaScript runner entry;
    * source-unit coverage cannot change import.meta.url. */
   if (extname(fileURLToPath(import.meta.url)) !== '.ts') {

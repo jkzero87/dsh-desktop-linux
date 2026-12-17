@@ -26,6 +26,7 @@ import { desktopBuildCommitEnvironment, readDesktopBuildCommit, resolveDesktopBu
 import { requireDesktopToolchain } from './desktop-toolchain-preflight.ts'
 import { nativeBuildEnvironment } from './native-package-builds.mjs'
 import { withMacOSNotarizationProxy } from './macos-notarization-proxy.ts'
+import { refreshDesktopRuntime } from '../src/runtime-tree.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
@@ -611,6 +612,9 @@ export async function packageTarget(
         join(REPOSITORY_ROOT, 'native/dsh-runner/target/x86_64-unknown-linux-musl/release/dsh-runner'),
         join(packageDirectory, 'bin/dsh-runner'),
       )
+      // prepare:dsh sealed the tree descriptor; the added files must join its inventory or
+      // the afterPack verifyDesktopRuntime check rejects the tree.
+      refreshDesktopRuntime(buildPaths.dsh)
     })
   }
   const buildMacArtifact = (artifact: DesktopPrepackagedArtifact) => execute(

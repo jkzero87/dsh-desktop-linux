@@ -204,6 +204,17 @@ export function readDesktopRuntime(root: string): DesktopRuntimeDescriptor {
 }
 
 /**
+ * Re-inventory a runtime whose final files landed after the first seal, keeping the recorded
+ * metadata and replacing only the file inventory.
+ * @param root - Materialized runtime resources.
+ * @returns The descriptor rewritten after the fresh inventory.
+ */
+export function refreshDesktopRuntime(root: string): DesktopRuntimeDescriptor {
+  const descriptor = readDesktopRuntime(root)
+  return writeRuntimeDescriptor(root, { ...descriptor, files: inventoryDesktopRuntime(root) })
+}
+
+/**
  * Verify every packaged runtime file against its recorded bytes and permissions at build time.
  * @param root - Materialized runtime resources.
  * @param expectedVersion - Product version the bundled runtime must declare.

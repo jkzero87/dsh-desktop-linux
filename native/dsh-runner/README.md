@@ -2,16 +2,18 @@
 
 The Linux subprocess runner for DeepSeek Harness desktop (piece 4b). It implements the runner
 contract documented in the upstream repository (`docs/runner-contract.md`): the Electron main
-process launches this executable and exchanges length-prefixed JSON requests and responses over
-stdio, spawning targets with the same semantics as the JS runner.
+process launches this executable with a launch-request file (locator in `DSH_SUBPROCESS_RUNNER`);
+the runner reads that request file, deletes it, prepares the process, and replaces itself with
+the target via `execve`. Immediately before `execve` it resets SIGPIPE and SIGXFSZ to their
+default action, so the target never inherits an ignored disposition for either signal.
 
 ## Source and license
 
-Vendored from [jkzero87/dsh-rs](https://github.com/jkzero87/dsh-rs) at commit `43bb2d9`
-("piece 4b task 2: Rust runner passes the JS oracle"), MIT-licensed
-(`LICENSE`, Copyright (c) 2026 Juan Camilo Bejarano Triana). The upstream `NOTICE` file records
-that the project rewrites or derives code from DeepSeek Harness and other projects; the vendored
-crate keeps its upstream license.
+Vendored from [jkzero87/dsh-rs](https://github.com/jkzero87/dsh-rs) at commit `046db79`
+("Piece 4b: the runner starts its target with SIGPIPE and SIGXFSZ at their default action"),
+MIT-licensed (`LICENSE`, Copyright (c) 2026 Juan Camilo Bejarano Triana). The upstream `NOTICE`
+file records that the project rewrites or derives code from DeepSeek Harness and other projects;
+the vendored crate keeps its upstream license.
 
 Local modifications from upstream:
 

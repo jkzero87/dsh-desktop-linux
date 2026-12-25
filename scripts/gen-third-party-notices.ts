@@ -853,7 +853,7 @@ dependency. Linux desktop packaging builds it and ships the executable inside th
 
 | Crate | Upstream source | License |
 | --- | --- | --- |
-| \`dsh-runner\` | [jkzero87/dsh-rs at 43bb2d9](https://github.com/jkzero87/dsh-rs/tree/43bb2d9) | MIT |
+| \`dsh-runner\` | [jkzero87/dsh-rs at 046db79](https://github.com/jkzero87/dsh-rs/tree/046db79) | MIT |
 
 ## Runtime npm dependencies
 
